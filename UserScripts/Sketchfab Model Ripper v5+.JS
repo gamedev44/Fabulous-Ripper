@@ -36,6 +36,70 @@ var addbtnfunc;
     window.allmodel = [];
     var saveimagecache2 = {};
     var objects = {};
+    var DEBUG = false;
+    var OBJ_CHUNK_LIMIT = 1024 * 1024;
+
+    var debugLog = function() {
+        if (DEBUG && console && console.log) {
+            console.log.apply(console, arguments);
+        }
+    };
+
+    var sanitizeFileName = function(name, fallback) {
+        var cleaned = (name || '').toString();
+        cleaned = cleaned.replace(/[\x00-\x1f\x7f]/g, '');
+        cleaned = cleaned.replace(/[\\\/:*?"<>|]+/g, '_');
+        cleaned = cleaned.replace(/\s+/g, ' ').trim();
+        cleaned = cleaned.replace(/^\.+/, '');
+        cleaned = cleaned.replace(/\.\.+/g, '.');
+        if (!cleaned) {
+            cleaned = fallback || 'file';
+        }
+        if (cleaned.length > 120) {
+            cleaned = cleaned.slice(0, 120);
+        }
+        return cleaned;
+    };
+
+    var createObjWriter = function() {
+        var chunks = [];
+        var chunk = '';
+        return {
+            push: function(text) {
+                if (!text) {
+                    return;
+                }
+                chunk += text;
+                if (chunk.length >= OBJ_CHUNK_LIMIT) {
+                    chunks.push(chunk);
+                    chunk = '';
+                }
+            },
+            finalize: function() {
+                if (chunk.length) {
+                    chunks.push(chunk);
+                    chunk = '';
+                }
+                return new Blob(chunks, {type:'text/plain'});
+            }
+        };
+    };
+
+    var pickTexCoord = function(attr) {
+        if (!attr) {
+            return [];
+        }
+        var uvAttr = attr.TexCoord0 ||
+            attr.TexCoord1 ||
+            attr.TexCoord2 ||
+            attr.TexCoord3 ||
+            attr.TexCoord4 ||
+            attr.TexCoord5 ||
+            attr.TexCoord6 ||
+            attr.TexCoord7 ||
+            attr.TexCoord8;
+        return uvAttr ? uvAttr._elements : [];
+    };
 
 
     var saveimage_to_list = function(url,file_name)
@@ -43,7 +107,7 @@ var addbtnfunc;
         if (!saveimagecache2[url])
         {
             var mdl = {
-                name: file_name
+                name: sanitizeFileName(file_name, "texture")
             }
 
             saveimagecache2[url] = mdl;
@@ -68,18 +132,15 @@ var addbtnfunc;
 
     var dodownload = function() {
         console.log("[UserScript]download");
-        var idx = 0;
-        window.allmodel.forEach(function(obj)
-        {
+        var models = window.allmodel;
+        for (var i = 0; i < models.length; i++) {
             var mdl = {
-                name: "model_"+idx,
-                obj:parseobj(obj)
-            }
-            console.log(mdl);
+                name: sanitizeFileName("model_" + i, "model_" + i),
+                obj: parseobj(models[i])
+            };
+            debugLog("[UserScript]model", mdl);
             dosavefile(mdl);
-            idx++;
-
-        })
+        }
         PackAll();
     }
 
@@ -90,13 +151,15 @@ var addbtnfunc;
                 folder.file(obj, objects[obj], {binary:true});
               }
 
-            var file_name = document.getElementsByClassName('model-name__label')[0].textContent;
-            folder.generateAsync({ type: "blob" }).then(content => saveAs(content, file_name + ".zip"));
+            var file_node = document.getElementsByClassName('model-name__label')[0];
+            var file_name = file_node ? sanitizeFileName(file_node.textContent, "sketchfab_model") : "sketchfab_model";
+            folder.generateAsync({ type: "blob", compression: "STORE", streamFiles: true })
+                .then(content => saveAs(content, file_name + ".zip"));
         }
 
         var parseobj = function(obj)
         {
-            console.log("[UserScript]: obj", obj);
+            debugLog("[UserScript]: obj", obj);
             var list = [];
             obj._primitives.forEach(function(p) {
                 if(p && p.indices) {
@@ -111,16 +174,7 @@ var addbtnfunc;
             return {
                 vertex: attr.Vertex._elements,
                 normal: attr.Normal ? attr.Normal._elements : [],
-                uv: attr.TexCoord0 ? attr.TexCoord0._elements :
-                attr.TexCoord1 ? attr.TexCoord1._elements :
-                attr.TexCoord2 ? attr.TexCoord2._elements :
-                attr.TexCoord2 ? attr.TexCoord2._elements :
-                attr.TexCoord3 ? attr.TexCoord3._elements :
-                attr.TexCoord4 ? attr.TexCoord4._elements :
-                attr.TexCoord5 ? attr.TexCoord5._elements :
-                attr.TexCoord6 ? attr.TexCoord6._elements :
-                attr.TexCoord7 ? attr.TexCoord7._elements :
-                attr.TexCoord8 ? attr.TexCoord8._elements :  [],
+                uv: pickTexCoord(attr),
                 primitives: list,
             };
         }
@@ -132,63 +186,57 @@ var addbtnfunc;
             //console.log("TEST");
             //console.log(obj);
 
-            var str = '';
-            str += 'mtllib ' + mdl.name + '.mtl\n';
-            str += 'o ' + mdl.name + '\n';
-            for (var i = 0; i < obj.vertex.length; i += 3) {
-                str += 'v ';
-                for (var j = 0; j < 3; ++j) {
-                    str += obj.vertex[i + j] + ' ';
-                }
-                str += '\n';
-            }
-            for (i = 0; i < obj.normal.length; i += 3) {
-                str += 'vn ';
-                for (j = 0; j < 3; ++j) {
-                    str += obj.normal[i + j] + ' ';
-                }
-                str += '\n';
+            var writer = createObjWriter();
+            writer.push('mtllib ' + mdl.name + '.mtl\n');
+            writer.push('o ' + mdl.name + '\n');
+
+            var vertex = obj.vertex;
+            for (var i = 0; i < vertex.length; i += 3) {
+                writer.push('v ' + vertex[i] + ' ' + vertex[i + 1] + ' ' + vertex[i + 2] + '\n');
             }
 
-            for (i = 0; i < obj.uv.length; i += 2) {
-                str += 'vt ';
-                for (j = 0; j < 2; ++j) {
-                    str += obj.uv[i + j] + ' ';
-                }
-                str += '\n';
+            var normal = obj.normal;
+            for (i = 0; i < normal.length; i += 3) {
+                writer.push('vn ' + normal[i] + ' ' + normal[i + 1] + ' ' + normal[i + 2] + '\n');
             }
-            //str += 'usemtl ' + mdl.name + '\n';
-            str += 's on \n';
 
-            var vn = obj.normal.length != 0;
-            var vt = obj.uv.length != 0;
+            var uv = obj.uv;
+            for (i = 0; i < uv.length; i += 2) {
+                writer.push('vt ' + uv[i] + ' ' + uv[i + 1] + '\n');
+            }
+            //writer.push('usemtl ' + mdl.name + '\n');
+            writer.push('s on\n');
 
-            for (i = 0; i < obj.primitives.length; ++i) {
-                var primitive = obj.primitives[i];
+            var vn = normal.length !== 0;
+            var vt = uv.length !== 0;
+
+            var formatFace;
+            if (vt && vn) {
+                formatFace = function(num) { return num + '/' + num + '/' + num; };
+            } else if (vt) {
+                formatFace = function(num) { return num + '/' + num; };
+            } else if (vn) {
+                formatFace = function(num) { return num + '//' + num; };
+            } else {
+                formatFace = function(num) { return '' + num; };
+            }
+
+            var primitives = obj.primitives;
+            for (i = 0; i < primitives.length; ++i) {
+                var primitive = primitives[i];
                 if (primitive.mode == 4 || primitive.mode == 5) {
                     var strip = (primitive.mode == 5);
-                    for (j = 0; j + 2 < primitive.indices.length; !strip ? j += 3 : j++) {
-                        str += 'f ';
-                        var order = [ 0, 1, 2];
-                        if (strip && (j % 2 == 1)) {
-                            order = [ 0, 2, 1];
+                    var indices = primitive.indices;
+                    for (var j = 0; j + 2 < indices.length; strip ? j++ : j += 3) {
+                        var idx0 = indices[j] + 1;
+                        var idx1 = indices[j + 1] + 1;
+                        var idx2 = indices[j + 2] + 1;
+                        if (strip && (j & 1)) {
+                            var tmp = idx1;
+                            idx1 = idx2;
+                            idx2 = tmp;
                         }
-                        for (var k = 0; k < 3; ++k)
-                        {
-                            var faceNum = primitive.indices[j + order[k]] + 1;
-                            str += faceNum;
-                            if (vn || vt) {
-                                str += '/';
-                                if (vt) {
-                                    str += faceNum;
-                                }
-                                if (vn) {
-                                    str += '/' + faceNum;
-                                }
-                            }
-                            str += ' ';
-                        }
-                        str += '\n';
+                        writer.push('f ' + formatFace(idx0) + ' ' + formatFace(idx1) + ' ' + formatFace(idx2) + '\n');
                     }
                 }
                 else {
@@ -196,11 +244,9 @@ var addbtnfunc;
                 }
             }
 
-            str += '\n';
+            var objblob = writer.finalize();
 
-            var objblob = new Blob([str], {type:'text/plain'});
-
-            objects[mdl.name+".obj"] = objblob;
+            objects[mdl.name + ".obj"] = objblob;
         }
 
 
@@ -210,7 +256,7 @@ var addbtnfunc;
                  obj._faked = true;
                  if(obj._name == "composer layer" || obj._name == "Ground - Geometry") return;
                  window.allmodel.push(obj)
-                 console.log(obj);
+                 debugLog(obj);
              }
             //console.log(obj);
         }
@@ -256,7 +302,7 @@ var addbtnfunc;
                 });
                 if(!saveimagecache2[url_image])
                 {
-                    console.log(e);
+                    debugLog(e);
                     saveimage_to_list(url_image, filename_image);
                 }
                 else
@@ -271,7 +317,7 @@ var addbtnfunc;
 
         window.drawhookimg = function(gl,t)
         {
-            console.log(JSON.stringify(t));
+            debugLog("[UserScript]drawhookimg", t);
             var url = t[5].currentSrc;
             var width = t[5].width;
             var height = t[5].height;
@@ -322,14 +368,15 @@ var addbtnfunc;
             context.putImageData(imageData, 0, 0);
 
             var re = /(?:\.([^.]+))?$/;
-            var ext = re.exec(saveimagecache2[url].name)[1];
-            var name = saveimagecache2[url].name+".png";
+            var raw_name = saveimagecache2[url].name || "texture";
+            var ext = re.exec(raw_name)[1];
+            var base = raw_name;
 
             if(ext == "png" || ext == "jpg" || ext == "jpeg")
             {
-                var ret = saveimagecache2[url].name.replace('.'+ext,'');
-                name = ret+".png";
+                base = raw_name.replace('.' + ext,'');
             }
+            var name = sanitizeFileName(base, "texture") + ".png";
             console.log("saved texture to blob "+name);
             canvas.toBlob(function(blob){objects[name] = blob;},"image/png");
         }
@@ -443,10 +490,10 @@ var addbtnfunc;
 
                             if (ret)
                             {
-                                var index = ret.index + ret[0].length;
-                                var head = jstext.slice(0, index);
-                                var tail = jstext.slice(index);
-                                jstext = head + ",i" + tail;
+                                var index_patch0 = ret.index + ret[0].length;
+                                var head_patch0 = jstext.slice(0, index_patch0);
+                                var tail_patch0 = jstext.slice(index_patch0);
+                                jstext = head_patch0 + ",i" + tail_patch0;
                                 console.log("[UserScript] Injection: patch_0 injected successful " + srimgc.src);
                             }
 
@@ -454,10 +501,10 @@ var addbtnfunc;
 
                             if (ret)
                             {
-                                var index = ret.index + ret[0].length;
-                                var head = jstext.slice(0, index);
-                                var tail = jstext.slice(index);
-                                jstext = head + ",image_data" + tail;
+                                var index_patch1 = ret.index + ret[0].length;
+                                var head_patch1 = jstext.slice(0, index_patch1);
+                                var tail_patch1 = jstext.slice(index_patch1);
+                                jstext = head_patch1 + ",image_data" + tail_patch1;
                                 console.log("[UserScript] Injection: patch_1 injected successful " + srimgc.src);
                                 if (!func_renderInto1.exec(jstext))
                                      console.log("[UserScript] But patch_0 failed " + srimgc.src);
@@ -467,10 +514,10 @@ var addbtnfunc;
 
                             if (ret)
                             {
-                                var index = ret.index + ret[0].length;
-                                var head = jstext.slice(0, index);
-                                var tail = jstext.slice(index);
-                                jstext = head + ",window.drawhookimg(t,image_data)" + tail;
+                                var index_patch2 = ret.index + ret[0].length;
+                                var head_patch2 = jstext.slice(0, index_patch2);
+                                var tail_patch2 = jstext.slice(index_patch2);
+                                jstext = head_patch2 + ",window.drawhookimg(t,image_data)" + tail_patch2;
                                 console.log("[UserScript] Injection: patch_2 injected successful " + srimgc.src);
                             }
 
@@ -478,10 +525,10 @@ var addbtnfunc;
 
                             if (ret)
                             {
-                                var index = ret.index + ret[0].length;
-                                var head = jstext.slice(0, index);
-                                var tail = jstext.slice(index);
-                                jstext = head + "e = window.drawhookcanvas(e,this._imageModel);" + tail;
+                                var index_patch3 = ret.index + ret[0].length;
+                                var head_patch3 = jstext.slice(0, index_patch3);
+                                var tail_patch3 = jstext.slice(index_patch3);
+                                jstext = head_patch3 + "e = window.drawhookcanvas(e,this._imageModel);" + tail_patch3;
                                 console.log("[UserScript] Injection: patch_3 injected successful " + srimgc.src);
                             }
 
