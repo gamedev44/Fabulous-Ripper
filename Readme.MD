@@ -4,7 +4,7 @@
 
 ## Installation Guide (Google Chrome)  
 
-To use these Tampermonkey scripts, follow the steps below:  
+To use this Tampermonkey script, follow the steps below:  
 
 ### Step 1: Install Tampermonkey  
 [Download Tampermonkey from the Chrome Web Store](https://chromewebstore.google.com/detail/tampermonkey/dhdgffkkebhmkfjojejmpbldmpobfkfo?hl=en&pli=1)  
@@ -14,22 +14,19 @@ To use these Tampermonkey scripts, follow the steps below:
 2. Click **Manage Extensions**.  
 3. At the top right of the page, enable the **Developer Mode** toggle.  
 
-### Step 3: Add the Scripts  
+### Step 3: Add the Script  
 1. Open a new tab and click the **Tampermonkey** extension icon.  
 2. In the dropdown menu, select **Create a new script**.  
-3. Open the `Sketchfab Model Ripper V5+.js` file using **VS Code** or **Notepad++**.  
-   - If you don’t have Notepad++, [Download it here](https://github.com/notepad-plus-plus/notepad-plus-plus/releases/download/v8.7.7/npp.8.7.7.Installer.x64.exe).  
+3. Open the `SketchfabModelRipper.js` file using **VS Code** or **Notepad++**.  
+   - If you don't have Notepad++, [Download it here](https://github.com/notepad-plus-plus/notepad-plus-plus/releases/download/v8.7.7/npp.8.7.7.Installer.x64.exe).  
 4. Copy **all** the content from the script file.  
 5. Paste the copied data into the Tampermonkey script editor.  
 6. In the top left of the page, go to **File > Save**.  
 
-### Step 4: Repeat for Texture Dumper  
-Follow the same steps as above to install the `Texture Dumper.js` script.  
-
-### Step 5: Enable the Scripts  
+### Step 4: Enable the Script  
 1. Open the **Tampermonkey Dashboard**.  
 2. Navigate to the **Installed Userscripts** tab.  
-3. Locate both scripts and toggle them to **Enabled**.  
+3. Locate the script and toggle it to **Enabled**.  
 
 ---
 
@@ -57,4 +54,8 @@ Follow the same steps as above to install the `Texture Dumper.js` script.
 
 3. Click the button to start the download.  
 
-Once completed, the model and textures should be saved to your computer! 🚀  
+### Step 3: Texture Fallback (if textures are missing)  
+1. Click the **TEXTURES** button to open the embed viewer.  
+2. Click **DOWNLOAD TEXTURES** to add them to the zip.  
+
+Once completed, the model and textures should be saved to your computer!  
